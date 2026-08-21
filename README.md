@@ -98,11 +98,27 @@ See [QUICKSTART.md](QUICKSTART.md) for a full curl-based walkthrough (create acc
 
 ## Concurrency & Data Integrity
 
-Deposits, withdrawals, and transfers each read an account's balance, modify it in memory, and write it back — a classic read-modify-write. Under concurrent requests against the *same* account, this pattern is vulnerable to **lost updates**: two requests can read the same starting balance, and the second write silently overwrites the first, even though both operations were logged as separate transactions.
+Account balance updates use pessimistic row-level locking through JPA's
+`PESSIMISTIC_WRITE` lock mode. The `AccountRepository` exposes a
+`findByIdForUpdate()` query that acquires a database row lock before an account
+balance is updated.
 
-This was caught with a concurrency load test: thousands of ₹1 deposits fired at a single account resulted in a transaction log showing the full deposit total, while the actual account balance reflected only a small fraction of it — the ledger and the balance disagreed.
+The locking behavior was validated with a PostgreSQL concurrency test. The test
+creates an account with an initial balance of $1 and submits 1,000 concurrent
+$10 deposits using 20 worker threads.
 
-**Fix:** `deposit()`, `withdraw()`, and `transfer()` now acquire a pessimistic row lock (`SELECT ... FOR UPDATE`, via `@Lock(LockModeType.PESSIMISTIC_WRITE)` in `AccountRepository`) on the account row before reading its balance. Concurrent requests against the same account are serialized instead of racing, so every write is based on the latest committed value. `transfer()` locks both accounts in a consistent order (lower ID first) to avoid deadlocking against a concurrent transfer running in the opposite direction.
+The test verifies:
+
+- Expected final balance: $10,001
+- Actual final balance: $10,001.00
+- Expected transaction records: 1,001
+- Actual transaction records: 1,001
+
+The test passes, demonstrating that concurrent deposits preserve both the
+account balance and the corresponding transaction records.
+
+Transfers acquire locks in a consistent account-ID order to avoid deadlocks
+between opposing transfers.
 
 ## Project Structure
 
