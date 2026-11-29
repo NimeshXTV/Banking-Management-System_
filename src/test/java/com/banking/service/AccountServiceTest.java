@@ -15,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -60,7 +61,7 @@ class AccountServiceTest {
 
     @BeforeEach
     void setUp() {
-        account = buildAccount(1L, "ACC1234567890", "test@example.com", new BigDecimal("1000.00"));
+        account = buildAccount(1L, "A-1234567890", "test@example.com", new BigDecimal("1000.00"));
     }
 
     // ---------- createAccount ----------
@@ -85,9 +86,30 @@ class AccountServiceTest {
         assertNotNull(response);
         assertEquals(new BigDecimal("1000.00"), response.getBalance());
         assertEquals("test@example.com", response.getEmail());
-        assertTrue(response.getAccountNumber().startsWith("ACC"));
+        assertTrue(response.getAccountNumber().startsWith("A-"));
         // Initial deposit must be recorded as a transaction
         verify(transactionRepository).save(any(Transaction.class));
+    }
+
+    @Test
+    @DisplayName("createAccount: account number uses the configured branch prefix")
+    void createAccount_usesBranchPrefix() {
+        ReflectionTestUtils.setField(accountService, "branchId", "B");
+        AccountDTO.CreateAccountRequest request = new AccountDTO.CreateAccountRequest(
+                "Branch B User", "branch-b@example.com", new BigDecimal("500.00"), Account.AccountType.SAVINGS);
+
+        when(accountRepository.existsByEmail("branch-b@example.com")).thenReturn(false);
+        when(accountRepository.save(any(Account.class))).thenAnswer(inv -> {
+            Account saved = inv.getArgument(0);
+            saved.setId(1L);
+            saved.setCreatedAt(LocalDateTime.now());
+            saved.setUpdatedAt(LocalDateTime.now());
+            return saved;
+        });
+
+        AccountDTO.AccountResponse response = accountService.createAccount(request);
+
+        assertTrue(response.getAccountNumber().startsWith("B-"));
     }
 
     @Test
@@ -109,7 +131,7 @@ class AccountServiceTest {
     void deposit_success() {
         AccountDTO.DepositRequest request = new AccountDTO.DepositRequest(new BigDecimal("500.00"), "Salary");
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(account));
         when(accountRepository.save(any(Account.class))).thenAnswer(inv -> inv.getArgument(0));
 
         AccountDTO.AccountResponse response = accountService.deposit(1L, request);
@@ -123,7 +145,7 @@ class AccountServiceTest {
     @Test
     @DisplayName("deposit: unknown account throws AccountNotFoundException")
     void deposit_accountNotFound_throws() {
-        when(accountRepository.findById(99L)).thenReturn(Optional.empty());
+        when(accountRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
 
         AccountDTO.DepositRequest request = new AccountDTO.DepositRequest(new BigDecimal("500.00"), null);
         assertThrows(AccountNotFoundException.class, () -> accountService.deposit(99L, request));
@@ -136,7 +158,7 @@ class AccountServiceTest {
     void withdraw_success() {
         AccountDTO.WithdrawalRequest request = new AccountDTO.WithdrawalRequest(new BigDecimal("200.00"), "ATM");
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(account));
         when(accountRepository.save(any(Account.class))).thenAnswer(inv -> inv.getArgument(0));
 
         AccountDTO.AccountResponse response = accountService.withdraw(1L, request);
@@ -151,7 +173,7 @@ class AccountServiceTest {
     void withdraw_insufficientBalance_throws() {
         AccountDTO.WithdrawalRequest request = new AccountDTO.WithdrawalRequest(new BigDecimal("10000.00"), null);
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
+        when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(account));
 
         assertThrows(InsufficientBalanceException.class, () -> accountService.withdraw(1L, request));
         // Balance must remain untouched
@@ -165,12 +187,13 @@ class AccountServiceTest {
     @Test
     @DisplayName("transfer: success moves money and records both sides of the audit trail")
     void transfer_success() {
-        Account target = buildAccount(2L, "ACC0987654321", "bob@example.com", new BigDecimal("500.00"));
+        Account target = buildAccount(2L, "A-0987654321", "bob@example.com", new BigDecimal("500.00"));
         AccountDTO.TransferRequest request = new AccountDTO.TransferRequest(
-                "ACC0987654321", new BigDecimal("300.00"), "Rent");
+                "A-0987654321", new BigDecimal("300.00"), "Rent");
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
-        when(accountRepository.findByAccountNumber("ACC0987654321")).thenReturn(Optional.of(target));
+        when(accountRepository.findByAccountNumber("A-0987654321")).thenReturn(Optional.of(target));
+        when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(account));
+        when(accountRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(target));
 
         String result = accountService.transfer(1L, request);
 
@@ -185,10 +208,9 @@ class AccountServiceTest {
     @DisplayName("transfer: same source and target account throws IllegalArgumentException")
     void transfer_sameAccount_throws() {
         AccountDTO.TransferRequest request = new AccountDTO.TransferRequest(
-                "ACC1234567890", new BigDecimal("300.00"), null);
+                "A-1234567890", new BigDecimal("300.00"), null);
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
-        when(accountRepository.findByAccountNumber("ACC1234567890")).thenReturn(Optional.of(account));
+        when(accountRepository.findByAccountNumber("A-1234567890")).thenReturn(Optional.of(account));
 
         assertThrows(IllegalArgumentException.class, () -> accountService.transfer(1L, request));
         verify(accountRepository, never()).save(any());
@@ -197,12 +219,13 @@ class AccountServiceTest {
     @Test
     @DisplayName("transfer: insufficient balance throws and no money moves")
     void transfer_insufficientBalance_throws() {
-        Account target = buildAccount(2L, "ACC0987654321", "bob@example.com", new BigDecimal("500.00"));
+        Account target = buildAccount(2L, "A-0987654321", "bob@example.com", new BigDecimal("500.00"));
         AccountDTO.TransferRequest request = new AccountDTO.TransferRequest(
-                "ACC0987654321", new BigDecimal("10000.00"), null);
+                "A-0987654321", new BigDecimal("10000.00"), null);
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(account));
-        when(accountRepository.findByAccountNumber("ACC0987654321")).thenReturn(Optional.of(target));
+        when(accountRepository.findByAccountNumber("A-0987654321")).thenReturn(Optional.of(target));
+        when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(account));
+        when(accountRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(target));
 
         assertThrows(InsufficientBalanceException.class, () -> accountService.transfer(1L, request));
         assertEquals(new BigDecimal("1000.00"), account.getBalance());

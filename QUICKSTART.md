@@ -68,7 +68,7 @@ curl -X POST http://localhost:8080/api/accounts/1/deposit \
 curl -X POST http://localhost:8080/api/accounts/1/transfer \
   -H "Content-Type: application/json" \
   -d '{
-    "targetAccountNumber": "ACC[Bob_Account_Number]",
+    "targetAccountNumber": "A-[Bob_Account_Number]",
     "amount": 500.00,
     "description": "Loan repayment"
   }'
