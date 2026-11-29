@@ -11,12 +11,14 @@ import com.banking.repository.AccountRepository;
 import com.banking.repository.TransactionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 import java.util.stream.Collectors;
 
@@ -27,6 +29,8 @@ public class AccountService {
     
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
+    @Value("${bank.branch.id:A}")
+    private String branchId = "A";
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     
     @Transactional
@@ -252,7 +256,7 @@ public class AccountService {
     // Helper methods
     private String generateAccountNumber() {
         Random random = new Random();
-        StringBuilder accountNumber = new StringBuilder("ACC");
+        StringBuilder accountNumber = new StringBuilder(branchId.toUpperCase(Locale.ROOT)).append("-");
         for (int i = 0; i < 10; i++) {
             accountNumber.append(random.nextInt(10));
         }
