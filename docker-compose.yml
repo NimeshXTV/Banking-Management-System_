@@ -1,0 +1,38 @@
+services:
+  banking-branch-a-db:
+    image: postgres:16
+    container_name: banking-branch-a-db
+    environment:
+      POSTGRES_DB: ${BRANCH_A_DB}
+      POSTGRES_USER: ${BRANCH_A_USER}
+      POSTGRES_PASSWORD: ${BRANCH_A_PASSWORD}
+    ports:
+      - "5544:5432"
+    volumes:
+      - banking_branch_a_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U branch_a -d branch_a_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  banking-branch-b-db:
+    image: postgres:16
+    container_name: banking-branch-b-db
+    environment:
+      POSTGRES_DB: ${BRANCH_B_DB}
+      POSTGRES_USER: ${BRANCH_B_USER}
+      POSTGRES_PASSWORD: ${BRANCH_B_PASSWORD}
+    ports:
+      - "5545:5432"
+    volumes:
+      - banking_branch_b_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U branch_b -d branch_b_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  banking_branch_a_data:
+  banking_branch_b_data:
